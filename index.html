@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clinvo · Mapa de Presença e Expansão</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{margin:0;background:#06161A;font-family:'Poppins',system-ui,sans-serif;color:#FAF8F3}
+.pulse{transform-box:fill-box;transform-origin:center;animation:ping 2.4s cubic-bezier(.2,.6,.3,1) infinite}
+.pulse.d2{animation-delay:1.2s}
+@keyframes ping{0%{transform:scale(.4);opacity:.75}100%{transform:scale(3.2);opacity:0}}
+.world{transition:transform .8s cubic-bezier(.4,0,.2,1)}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none;opacity:.3}.world{transition:none}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// 'use client' — componente React (createElement, sem build step) para o Mapa de Presença da Clinvo
+const { useState, createElement: h } = React;
+
+const CLINVO_PARTNERS = [
+  { id: "221-work-center", name: "221 Work Center", address: "Av. Miguel Sady, 221", neighborhood: "São Cristóvão", city: "Teresina - PI", lat: -5.0849, lng: -42.7822, status: "ativo", roomsCount: 12, highlight: "Salas comerciais e auditório integrados" },
+  { id: "marechal-1485", name: "Espaço Marechal 1485", address: "Av. Marechal Castelo Branco, 1485", neighborhood: "Ilhotas", city: "Teresina - PI", lat: -5.0806, lng: -42.8001, status: "ativo", roomsCount: 6, highlight: "Corredor médico e empresarial Beira-Rio" },
+  { id: "celso-pinheiro-1786", name: "Espaço Cristo Rei 1786", address: "Av. Celso Pinheiro, 1786", neighborhood: "Cristo Rei", city: "Teresina - PI", lat: -5.1032, lng: -42.8012, status: "ativo", roomsCount: 4, highlight: "Atendimento clínico Zona Sul / Centro" }
+];
+
+const STATUS = {
+  ativo: { label: "Ativo", color: "#2BB38A" },
+  onboarding: { label: "Em onboarding", color: "#F5B942" },
+  expansao: { label: "Em expansão", color: "#6FA8FF" }
+};
+
+const W = 600, H = 500;
+const B = { w: -42.825, e: -42.765, n: -5.065, s: -5.115 };
+const project = (lat, lng) => ({ x: (lng - B.w) / (B.e - B.w) * W, y: (B.n - lat) / (B.n - B.s) * H });
+
+// Avenidas estilizadas passando pelos endereços (mapa ilustrativo, sem tiles externos)
+const AVENUES = [
+  { d: "M 330 250 L 560 150", label: "Av. Miguel Sady", lx: 470, ly: 178, r: -23 },
+  { d: "M 150 190 L 420 120", label: "Av. Marechal Castelo Branco", lx: 285, ly: 150, r: -15 },
+  { d: "M 150 420 L 430 350", label: "Av. Celso Pinheiro", lx: 300, ly: 378, r: -14 }
+];
+
+function Pin({ p, z, active, dim, onSelect }) {
+  const { x, y } = project(p.lat, p.lng);
+  const c = STATUS[p.status].color;
+  const k = 1 / z;
+  return h("g", { transform: `translate(${x} ${y})`, style: { cursor: "pointer", opacity: dim ? 0.25 : 1, transition: "opacity .3s" },
+    onClick: () => onSelect(p.id), role: "button", tabIndex: 0, "aria-label": p.name,
+    onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") onSelect(p.id); } },
+    h("circle", { className: "pulse", r: 10 * k, fill: c }),
+    h("circle", { className: "pulse d2", r: 10 * k, fill: c }),
+    active && h("circle", { r: 15 * k, fill: "none", stroke: c, strokeWidth: 1.5 * k }),
+    h("circle", { r: 14 * k, fill: "transparent" }),
+    h("circle", { r: 5.5 * k, fill: c, stroke: "#FAF8F3", strokeWidth: 2 * k }),
+    h("text", { y: -16 * k, textAnchor: "middle", fill: "#FAF8F3", fontSize: 11 * k, fontWeight: 500, style: { paintOrder: "stroke", stroke: "#06161A", strokeWidth: 3 * k } }, p.name)
+  );
+}
+
+function ClinvoPresenceMap() {
+  const [sel, setSel] = useState(null);
+  const [filter, setFilter] = useState("todos");
+  const [manual, setManual] = useState(1);
+
+  const visible = CLINVO_PARTNERS.filter(p => filter === "todos" || p.status === filter);
+  const active = CLINVO_PARTNERS.find(p => p.id === sel);
+  const z = active ? Math.max(manual, 2) : manual;
+  const ctr = active ? project(active.lat, active.lng) : { x: W / 2, y: H / 2 };
+  const tf = `translate(${W / 2 - ctr.x * z}px, ${H / 2 - ctr.y * z}px) scale(${z})`;
+  const totalRooms = CLINVO_PARTNERS.reduce((s, p) => s + p.roomsCount, 0);
+
+  const select = (id) => setSel(id === sel ? null : id);
+  const reset = () => { setSel(null); setManual(1); };
+
+  const stat = (v, l) => h("div", { className: "rounded-2xl px-4 py-3", style: { background: "rgba(250,248,243,.06)" } },
+    h("div", { className: "text-2xl font-bold", style: { color: "#2BB38A" } }, v),
+    h("div", { className: "text-xs opacity-70" }, l));
+
+  const ctl = (t, fn, label) => h("button", { onClick: fn, "aria-label": label, className: "w-9 h-9 rounded-xl text-lg font-medium transition hover:brightness-125", style: { background: "rgba(6,22,26,.85)", border: "1px solid rgba(250,248,243,.15)" } }, t);
+
+  return h("main", { className: "min-h-screen w-full px-4 py-6 md:px-10 md:py-10", style: { background: "radial-gradient(1200px 600px at 20% -10%, #124d54 0%, #06161A 60%)" } },
+    h("div", { className: "mx-auto max-w-6xl" },
+      h("header", { className: "mb-6 flex flex-col gap-2 md:flex-row md:items-end md:justify-between" },
+        h("div", null,
+          h("div", { className: "mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium", style: { background: "rgba(43,179,138,.15)", color: "#2BB38A" } },
+            h("span", { className: "inline-block h-2 w-2 rounded-full", style: { background: "#2BB38A" } }), "Lote Pioneiro · Teresina - PI"),
+          h("h1", { className: "text-2xl font-bold md:text-4xl" }, "Mapa de Presença e Expansão"),
+          h("p", { className: "mt-1 max-w-xl text-sm opacity-70" }, "Espaços profissionais conectados à Clinvo. Toque em um spot para ver o endereço e a capacidade.")
+        ),
+        h("div", { className: "grid grid-cols-3 gap-2 md:w-96" }, stat(CLINVO_PARTNERS.length, "espaços"), stat(totalRooms, "salas"), stat(1, "cidade"))
+      ),
+
+      h("div", { className: "grid gap-4 lg:grid-cols-[1fr_340px]" },
+        h("section", { className: "relative overflow-hidden rounded-3xl", style: { background: "#0B2A30", border: "1px solid rgba(250,248,243,.1)", boxShadow: "0 20px 60px rgba(0,0,0,.35)" } },
+          h("svg", { viewBox: `0 0 ${W} ${H}`, className: "block w-full h-auto", role: "img", "aria-label": "Mapa estilizado de Teresina com os espaços Clinvo" },
+            h("defs", null,
+              h("pattern", { id: "grid", width: 30, height: 30, patternUnits: "userSpaceOnUse" }, h("path", { d: "M 30 0 L 0 0 0 30", fill: "none", stroke: "rgba(250,248,243,.05)", strokeWidth: 1 })),
+              h("clipPath", { id: "clip" }, h("rect", { width: W, height: H }))),
+            h("g", { clipPath: "url(#clip)" },
+              h("g", { className: "world", style: { transform: tf, transformOrigin: "0 0" } },
+                h("rect", { x: -300, y: -300, width: W + 600, height: H + 600, fill: "url(#grid)" }),
+                // Rio Parnaíba (oeste) e Rio Poti (nordeste)
+                h("path", { d: "M -300 -300 L 70 -300 C 70 -100 20 120 60 250 C 100 380 50 460 80 800 L -300 800 Z", fill: "#124d54", opacity: .75 }),
+                h("path", { d: "M 700 40 C 560 20 420 60 300 30 C 200 5 130 40 70 70", fill: "none", stroke: "#124d54", strokeWidth: 16, strokeLinecap: "round", opacity: .75 }),
+                h("text", { x: 22, y: 260, fill: "#2BB38A", opacity: .55, fontSize: 10, transform: "rotate(-90 22 260)", textAnchor: "middle" }, "RIO PARNAÍBA"),
+                h("text", { x: 400, y: 30, fill: "#2BB38A", opacity: .55, fontSize: 10, textAnchor: "middle" }, "RIO POTI"),
+                // Malha viária
+                [90, 170, 250, 330, 410].map(y => h("path", { key: "h" + y, d: `M 90 ${y} L 700 ${y - 40}`, stroke: "rgba(250,248,243,.07)", strokeWidth: 3, fill: "none" })),
+                [160, 230, 300, 370, 440, 510].map(x => h("path", { key: "v" + x, d: `M ${x} 60 L ${x + 30} 600`, stroke: "rgba(250,248,243,.06)", strokeWidth: 3, fill: "none" })),
+                AVENUES.map(a => h("g", { key: a.label },
+                  h("path", { d: a.d, stroke: "rgba(250,248,243,.22)", strokeWidth: 5, strokeLinecap: "round", fill: "none" }),
+                  h("text", { x: a.lx, y: a.ly, fontSize: 8.5, fill: "rgba(250,248,243,.55)", textAnchor: "middle", transform: `rotate(${a.r} ${a.lx} ${a.ly})` }, a.label))),
+                CLINVO_PARTNERS.map(p => h(Pin, { key: p.id, p, z, active: sel === p.id, dim: !visible.includes(p), onSelect: select }))
+              )
+            )
+          ),
+          h("div", { className: "absolute right-3 top-3 flex flex-col gap-2" },
+            ctl("+", () => setManual(Math.min(3, manual + 0.5)), "Aproximar"),
+            ctl("−", () => setManual(Math.max(1, manual - 0.5)), "Afastar"),
+            ctl("⟲", reset, "Recentralizar")),
+          h("div", { className: "absolute bottom-3 left-3 rounded-xl px-3 py-2 text-[11px]", style: { background: "rgba(6,22,26,.85)", border: "1px solid rgba(250,248,243,.12)" } },
+            Object.entries(STATUS).map(([k, s]) => h("div", { key: k, className: "flex items-center gap-2" },
+              h("span", { className: "inline-block h-2 w-2 rounded-full", style: { background: s.color } }), s.label))),
+          h("div", { className: "absolute bottom-3 right-3 text-[10px] opacity-50" }, "Mapa estilizado · posições por coordenadas")
+        ),
+
+        h("aside", { className: "flex flex-col gap-3" },
+          h("div", { className: "flex flex-wrap gap-2" },
+            [["todos", "Todos"], ...Object.entries(STATUS).map(([k, s]) => [k, s.label])].map(([k, l]) =>
+              h("button", { key: k, onClick: () => setFilter(k), className: "rounded-full px-3 py-1.5 text-xs font-medium transition",
+                style: filter === k ? { background: "#2BB38A", color: "#06161A" } : { background: "rgba(250,248,243,.08)", color: "#FAF8F3" } }, l))),
+          visible.length === 0 && h("div", { className: "rounded-2xl p-4 text-sm opacity-70", style: { background: "rgba(250,248,243,.06)" } }, "Nenhum espaço neste status ainda. A expansão começa por aqui."),
+          visible.map(p => {
+            const on = sel === p.id, s = STATUS[p.status];
+            return h("button", { key: p.id, onClick: () => select(p.id), className: "rounded-2xl p-4 text-left transition",
+              style: { background: on ? "#FAF8F3" : "rgba(250,248,243,.06)", color: on ? "#0B4A57" : "#FAF8F3", border: on ? "1px solid #2BB38A" : "1px solid rgba(250,248,243,.08)", boxShadow: on ? "0 0 0 4px rgba(43,179,138,.25)" : "none" } },
+              h("div", { className: "flex items-start justify-between gap-2" },
+                h("div", { className: "text-sm font-bold" }, p.name),
+                h("span", { className: "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium", style: { background: s.color + "26", color: on ? "#0B4A57" : s.color } }, s.label)),
+              h("div", { className: "mt-1 text-xs opacity-75" }, p.address),
+              h("div", { className: "text-xs opacity-75" }, p.neighborhood + " · " + p.city),
+              on && h("div", { className: "mt-3 flex items-center justify-between border-t pt-3 text-xs", style: { borderColor: "rgba(11,74,87,.15)" } },
+                h("span", null, p.highlight),
+                h("span", { className: "ml-3 shrink-0 rounded-lg px-2 py-1 font-bold", style: { background: "#124d54", color: "#FAF8F3" } }, p.roomsCount + " salas")));
+          }),
+          h("p", { className: "px-1 text-xs opacity-60" }, "Quem tem horário vago. Quem precisa de espaço. Cada ponto aceso é um espaço pronto para reserva por hora, turno ou diária.")
+        )
+      )
+    )
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(h(ClinvoPresenceMap));
+</script>
+</body>
+</html>
